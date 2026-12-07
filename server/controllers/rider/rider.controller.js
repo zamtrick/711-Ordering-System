@@ -4,7 +4,7 @@ import Order from "../../models/Order.js";
 import Payment from "../../models/Payment.js";
 import AuditLog from "../../models/AuditLog.js";
 import { notifyDeliveryAssigned, notifyDeliveryCompleted } from "../../services/email.service.js";
-import { pushOrderUpdate } from "../../services/push.service.js";
+import { pushOrderUpdate, pushNewDeliveryToRider } from "../../services/push.service.js";
 import { emitOrderUpdated } from "../../socket.js";
 import {
   MAX_ACTIVE_DELIVERIES_PER_RIDER,
@@ -557,6 +557,41 @@ export const getStats = async (req, res) => {
     });
   } catch (err) {
     console.error("Get rider stats error:", err.message);
+    return res.status(500).json({ success: false, message: "Internal Server Error" });
+  }
+};
+
+/* -------------------------------------------------------------------------- */
+/* PUSH TOKEN REGISTRATION (rider app)                                        */
+/* -------------------------------------------------------------------------- */
+
+export const registerPushToken = async (req, res) => {
+  try {
+    const { token } = req.body ?? {};
+    if (!token || typeof token !== "string") {
+      return res.status(400).json({ success: false, message: "token is required" });
+    }
+    const rider = await Rider.findOne({ user: req.user.userId });
+    if (!rider) return res.status(404).json({ success: false, message: "Rider not found" });
+    const already = rider.pushTokens.some((t) => t.token === token);
+    if (!already) { rider.pushTokens.push({ token }); await rider.save(); }
+    return res.status(200).json({ success: true, message: "Push token registered" });
+  } catch (err) {
+    console.error("registerPushToken error:", err.message);
+    return res.status(500).json({ success: false, message: "Internal Server Error" });
+  }
+};
+
+export const unregisterPushToken = async (req, res) => {
+  try {
+    const { token } = req.body ?? {};
+    if (!token || typeof token !== "string") {
+      return res.status(400).json({ success: false, message: "token is required" });
+    }
+    await Rider.findOneAndUpdate({ user: req.user.userId }, { $pull: { pushTokens: { token } } });
+    return res.status(200).json({ success: true, message: "Push token unregistered" });
+  } catch (err) {
+    console.error("unregisterPushToken error:", err.message);
     return res.status(500).json({ success: false, message: "Internal Server Error" });
   }
 };

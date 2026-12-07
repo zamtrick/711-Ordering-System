@@ -6,7 +6,7 @@ import Product from "../../models/Product.js";
 import Payment from "../../models/Payment.js";
 import AuditLog from "../../models/AuditLog.js";
 import { notifyOrderStatusChanged } from "../../services/email.service.js";
-import { pushOrderUpdate } from "../../services/push.service.js";
+import { pushOrderUpdate, pushNewDeliveryToRider } from "../../services/push.service.js";
 import { emitOrderUpdated } from "../../socket.js";
 import {
   branchQuery,
@@ -454,6 +454,8 @@ export const assignOrderRider = async (req, res) => {
         title: `Order #${order._id.toString().slice(-6).toUpperCase()} — rider assigned`,
         body: "A rider has been assigned to your order and will pick it up shortly.",
       });
+      // Notify the rider they have a new delivery (non-blocking)
+      pushNewDeliveryToRider(riderId, updated).catch(() => {});
     }
 
     return res.status(200).json({

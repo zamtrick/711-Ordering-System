@@ -341,6 +341,34 @@ export const initSocket = (httpServer) => {
     socket.on("disconnect", () => {
       // rooms are cleaned up automatically by socket.io
     });
+
+    // ── rider_location ─────────────────────────────
+    // Rider emits this every 5s while in_transit.
+    // Server validates ownership then relays to the customer's room.
+    socket.on("rider_location", async ({ orderId, latitude, longitude }) => {
+      if (role !== "rider") return;
+      if (!orderId || latitude == null || longitude == null) return;
+
+      try {
+        const Order = (await import("./models/Order.js")).default;
+        const order = await Order.findById(orderId).select("user rider deliveryStatus");
+        if (!order) return;
+        if (order.rider?.toString() !== userId) return;
+        if (!["assigned", "picked_up", "in_transit"].includes(order.deliveryStatus)) return;
+
+        const customerId = order.user?.toString();
+        if (customerId) {
+          io.to(`customer:${customerId}`).emit("rider_location", {
+            orderId,
+            latitude,
+            longitude,
+            timestamp: Date.now(),
+          });
+        }
+      } catch {
+        // never break the socket connection on a location error
+      }
+    });
   });
 
   ioInstance = io;

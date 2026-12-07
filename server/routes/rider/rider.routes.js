@@ -9,6 +9,8 @@ import {
   acceptDelivery,
   updateDeliveryStatus,
   getStats,
+  registerPushToken,
+  unregisterPushToken,
 } from "../../controllers/rider/rider.controller.js";
 
 const router = express.Router();
@@ -22,6 +24,10 @@ router.patch("/availability", updateAvailability);
 
 // Stats
 router.get("/stats", getStats);
+
+// Push notification token registration
+router.post("/notifications/register", registerPushToken);
+router.post("/notifications/unregister", unregisterPushToken);
 
 // Deliveries
 router.get("/deliveries/available", getAvailableDeliveries);

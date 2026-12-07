@@ -27,6 +27,7 @@ import {
   Share2,
 } from "lucide-react-native";
 import QRCodeSVG from "react-native-qrcode-svg";
+import MapView, { Marker, UrlTile } from "react-native-maps";
 import {
   printReceipt,
   shareReceipt,
@@ -283,6 +284,24 @@ export default function OrderDetailScreen() {
       socket.off("order_updated", handler);
     };
   }, [socket, id]);
+
+  // Live rider GPS — server relays `rider_location` from the rider's socket
+  const [riderLocation, setRiderLocation] = useState<{ latitude: number; longitude: number } | null>(null);
+  useEffect(() => {
+    if (!socket || !id) return;
+    const handler = (data: { orderId: string; latitude: number; longitude: number }) => {
+      if (data?.orderId === id) {
+        setRiderLocation({ latitude: data.latitude, longitude: data.longitude });
+      }
+    };
+    socket.on("rider_location", handler);
+    return () => { socket.off("rider_location", handler); };
+  }, [socket, id]);
+
+  // Clear rider location when delivery is no longer in_transit
+  useEffect(() => {
+    if (order?.deliveryStatus !== "in_transit") setRiderLocation(null);
+  }, [order?.deliveryStatus]);
 
   // Which delivery verification flow the platform uses. "photo_only" means
   // the rider completes with a camera photo — the customer never shows a QR.
@@ -622,9 +641,54 @@ export default function OrderDetailScreen() {
           )
         )}
 
-        {/* QR Code for Delivery Verification — hidden in photo_only mode */}
-        {qrEnabled && order.status === "processing" && (
+        {/* Live rider map — shown when rider is in_transit and location available */}
+        {riderLocation && order.deliveryStatus === "in_transit" && (
           <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <View style={styles.sectionHeader}>
+              <Truck size={16} color="#007A53" />
+              <Text style={[styles.sectionTitle, { color: colors.headline }]}>
+                Rider location · Live
+              </Text>
+              <View style={styles.livePulse} />
+            </View>
+            <View style={styles.liveMapFrame}>
+              <MapView
+                style={styles.liveMap}
+                mapType="none"
+                region={{
+                  latitude: riderLocation.latitude,
+                  longitude: riderLocation.longitude,
+                  latitudeDelta: 0.01,
+                  longitudeDelta: 0.01,
+                }}
+                scrollEnabled={false}
+                zoomEnabled={false}
+                rotateEnabled={false}
+                pitchEnabled={false}
+              >
+                <UrlTile
+                  urlTemplate="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+                  maximumZ={19}
+                  flipY={false}
+                />
+                <Marker
+                  coordinate={riderLocation}
+                  title="Your rider"
+                >
+                  <View style={styles.riderPin}>
+                    <Truck size={18} color="#fff" />
+                  </View>
+                </Marker>
+              </MapView>
+            </View>
+            <Text style={[styles.liveMapHint, { color: colors.muted }]}>
+              Updates every 5 seconds
+            </Text>
+          </View>
+        )}
+
+        {/* QR Code for Delivery Verification — hidden in photo_only mode */}
+        {qrEnabled && order.status === "processing" && (          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <Text style={[styles.sectionTitle, { color: colors.headline }]}>
               Delivery Verification
             </Text>
@@ -1060,4 +1124,31 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     marginTop: 12,
   },  proofDate: { fontSize: 12, textAlign: "center", marginTop: 8 },
+
+  // Live rider map
+  sectionHeader: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 12 },
+  livePulse: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: "#007A53",
+    marginLeft: "auto",
+  },
+  liveMapFrame: {
+    height: 180,
+    borderRadius: 12,
+    overflow: "hidden",
+  },
+  liveMap: { width: "100%", height: "100%" },
+  riderPin: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: "#007A53",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 2,
+    borderColor: "#fff",
+  },
+  liveMapHint: { fontSize: 11, marginTop: 8, textAlign: "center" },
 });

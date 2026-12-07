@@ -12,6 +12,8 @@ import { useAuth } from "@/context/AuthContext";
 import { SocketProvider } from "@/context/SocketContext";
 import MaintenanceBanner from "@/components/MaintenanceBanner";
 import api from "@/api/axios";
+import * as Notifications from "expo-notifications";
+import * as Device from "expo-device";
 
 const Layout = () => {
   const { user, loading } = useAuth();
@@ -36,6 +38,31 @@ const Layout = () => {
       })
       .catch(() => {});
   }, []);
+
+  // Register Expo push token so the server can notify this rider
+  useEffect(() => {
+    if (!user) return;
+    const registerToken = async () => {
+      try {
+        if (!Device.isDevice) return;
+        const { status: existing } = await Notifications.getPermissionsAsync();
+        let finalStatus = existing;
+        if (existing !== "granted") {
+          const { status } = await Notifications.requestPermissionsAsync();
+          finalStatus = status;
+        }
+        if (finalStatus !== "granted") return;
+        const tokenData = await Notifications.getExpoPushTokenAsync();
+        const token = tokenData.data;
+        if (token) {
+          await api.post("/rider/notifications/register", { token }).catch(() => {});
+        }
+      } catch {
+        // push registration is best-effort — never block the rider
+      }
+    };
+    registerToken();
+  }, [user]);
 
   if (loading || !user) return null;
 

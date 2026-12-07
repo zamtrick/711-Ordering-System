@@ -227,4 +227,87 @@ export async function pushNewMessageToCustomer({ userId, orderId, senderName, te
   }
 }
 
-export default { pushToUser, pushOrderUpdate, pushNewMessageToCustomer };
+/* -------------------------------------------------------------------------- */
+/* RIDER PUSH NOTIFICATIONS                                                   */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Send a push notification to every registered device of a rider.
+ * Same pattern as pushToUser but reads from Rider.pushTokens.
+ */
+export async function pushToRider(riderId, { title, body, data = {}, sound = "default" }) {
+  try {
+    if (!riderId || !title || !body) return { success: false, skipped: true };
+
+    const Rider = (await import("../models/Rider.js")).default;
+    const rider = await Rider.findOne({ _id: riderId }).select("pushTokens");
+    const tokens = (rider?.pushTokens ?? []).map((t) => t?.token).filter(Boolean);
+
+    if (!tokens.length) return { success: false, skipped: true, reason: "no tokens" };
+
+    const messages = tokens.map((token) => ({
+      to: token,
+      sound,
+      title,
+      body,
+      data,
+      priority: "high",
+      channelId: "delivery-updates",
+    }));
+
+    const deadTokens = [];
+    let sent = 0;
+    for (let i = 0; i < messages.length; i += CHUNK_SIZE) {
+      const chunk = messages.slice(i, i + CHUNK_SIZE);
+      try {
+        const result = await sendChunk(chunk);
+        deadTokens.push(...result.deadTokens);
+        sent += result.tickets.filter((t) => t?.status === "ok").length;
+      } catch (err) {
+        logError("Rider send failed:", err.message);
+      }
+    }
+
+    // Prune dead tokens from the rider
+    if (deadTokens.length) {
+      try {
+        await Rider.findByIdAndUpdate(riderId, {
+          $pull: { pushTokens: { token: { $in: deadTokens } } },
+        });
+        log(`Pruned ${deadTokens.length} stale rider token(s)`);
+      } catch (err) {
+        logError("Rider token prune failed:", err.message);
+      }
+    }
+
+    log(`Sent "${title}" to rider ${riderId} on ${tokens.length} device(s)`);
+    return { success: true, sent };
+  } catch (err) {
+    logError("pushToRider failed:", err.message);
+    return { success: false, error: err.message };
+  }
+}
+
+/**
+ * Notify a rider that a new delivery has been assigned to them.
+ * Called after admin assigns a rider or rider self-accepts.
+ */
+export async function pushNewDeliveryToRider(riderId, order) {
+  try {
+    if (!riderId || !order) return;
+    const id = `#${order._id?.toString().slice(-6).toUpperCase()}`;
+    await pushToRider(riderId, {
+      title: `New delivery assigned ${id}`,
+      body: "You have a new delivery. Open the app to get started.",
+      data: {
+        type: "delivery",
+        orderId: order._id?.toString(),
+        path: "/(rider)/deliveries",
+      },
+    });
+  } catch (err) {
+    logError("pushNewDeliveryToRider failed:", err.message);
+  }
+}
+
+export default { pushToUser, pushOrderUpdate, pushNewMessageToCustomer, pushToRider, pushNewDeliveryToRider };

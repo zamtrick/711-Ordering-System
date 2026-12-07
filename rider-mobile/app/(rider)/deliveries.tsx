@@ -11,6 +11,7 @@ import {
   Image,
   Modal,
 } from "react-native";
+import * as Location from "expo-location";
 import {
   PackageCheck,
   MapPin,
@@ -233,7 +234,43 @@ const Deliveries = () => {
     };
     socket.on("order_updated", handler);
     return () => { socket.off("order_updated", handler); };
-  }, [socket]);  // ── step 1: open the proof flow ───────────────────
+  }, [socket]);  // ── GPS broadcasting ─────────────────────────────
+  // Emit rider_location to the server every 5 seconds while there is at
+  // least one in_transit delivery. The server relays it to the customer.
+  useEffect(() => {
+    const inTransitIds = deliveries
+      .filter((d) => d.deliveryStatus === "in_transit")
+      .map((d) => d._id);
+
+    if (!socket || !connected || inTransitIds.length === 0) return;
+
+    let watchId: ReturnType<typeof setInterval> | null = null;
+
+    const startBroadcasting = async () => {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== "granted") return;
+
+      watchId = setInterval(async () => {
+        try {
+          const pos = await Location.getCurrentPositionAsync({
+            accuracy: Location.Accuracy.Balanced,
+          });
+          for (const orderId of inTransitIds) {
+            socket.emit("rider_location", {
+              orderId,
+              latitude: pos.coords.latitude,
+              longitude: pos.coords.longitude,
+            });
+          }
+        } catch {
+          // GPS unavailable — skip this tick
+        }
+      }, 5000);
+    };
+
+    startBroadcasting();
+    return () => { if (watchId) clearInterval(watchId); };
+  }, [socket, connected, deliveries]);
   // QR + photo mode: fetch the signed QR (sanity check) then open the
   // scanner. Photo-only mode: jump straight to the camera step.
   const startProofFlow = async (orderId: string) => {

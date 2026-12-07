@@ -42,6 +42,14 @@ const riderSchema = new mongoose.Schema(
       enum: ["available", "offline", "delivering"],
       default: "offline",
     },
+    // Expo push tokens — one per device, same pattern as Customer.pushTokens.
+    // Used to notify riders of new delivery assignments when the app is closed.
+    pushTokens: [
+      {
+        token: { type: String, required: true },
+        addedAt: { type: Date, default: Date.now },
+      },
+    ],
   },
   { timestamps: true },
 );
